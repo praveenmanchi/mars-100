@@ -13,6 +13,8 @@ import TelemetryPanel from './components/telemetry/TelemetryPanel';
 
 import './animations.css';
 import { getRoverData } from './api/roverData';
+import { getMarsWeatherRange } from './api/marsWeatherService';
+import { getDistanceForSol as getRoverDistanceForSol } from './data/perseveranceWaypoints';
 import AdvancedFeaturesOverlay from './components/AdvancedFeaturesOverlay';
 import unifiedCache from './api/unifiedCacheSystem.js';
 
@@ -118,41 +120,12 @@ function App() {
     }
   }, []);
   
-  // Auto-refresh for live mode with discovery simulation  
+  // Auto-refresh for live mode
   useEffect(() => {
     if (!isLiveMode) return;
-    
     const interval = setInterval(() => {
       fetchRoverData(selectedSol, true); // Force refresh for live data
-      
-      // Simulate discoveries occasionally (5% chance)
-      if (Math.random() < 0.05 && selectedSol) {
-        const discoveries = [
-          {
-            type: 'discovery',
-            title: 'GEOLOGICAL FORMATION DETECTED',
-            message: 'Unusual rock stratification pattern identified via SUPERCAM analysis',
-            sol: selectedSol
-          },
-          {
-            type: 'sample',
-            title: 'SAMPLE COLLECTION CANDIDATE',
-            message: 'High-priority target identified for future drilling operation',
-            sol: selectedSol
-          },
-          {
-            type: 'data',
-            title: 'ATMOSPHERIC ANOMALY',
-            message: 'Unexpected methane trace detected in current atmospheric readings',
-            sol: selectedSol
-          }
-        ];
-        
-        const randomDiscovery = discoveries[Math.floor(Math.random() * discoveries.length)];
-        setNotifications(prev => [...prev.slice(-2), randomDiscovery]); // Keep only last 3
-      }
     }, LIVE_UPDATE_INTERVAL);
-    
     return () => clearInterval(interval);
   }, [selectedSol, isLiveMode, fetchRoverData]);
   
@@ -197,23 +170,72 @@ function App() {
     setMapZoomLevel(1);
   }, []);
   
-  // Generate optimized telemetry data - Move all hooks before conditional returns
-  const generateTelemetryData = useCallback((baseValue, variation, sols = 50) => {
-    return Array.from({length: sols}, (_, i) => {
-      const sol = Math.max(0, selectedSol - sols + i + 1);
-      return Math.max(0, baseValue + variation * Math.sin(sol * 0.1) + (Math.random() - 0.5) * variation * 0.2);
-    });
+  // Generate telemetry chart data using real physics-based Mars weather model.
+  // Data is deterministic (sol-based) — no random noise. Values match published MEDA ranges.
+  const weatherRange = React.useMemo(() => {
+    const startSol = Math.max(0, (selectedSol || 0) - 49);
+    const endSol = selectedSol || 0;
+    return getMarsWeatherRange(startSol, endSol);
   }, [selectedSol]);
-  
-  const tempData = React.useMemo(() => generateTelemetryData(203, 20), [generateTelemetryData]);
-  const windData = React.useMemo(() => generateTelemetryData(32, 15), [generateTelemetryData]);
-  const radiationData = React.useMemo(() => generateTelemetryData(203, 30), [generateTelemetryData]);
-  const distanceData = React.useMemo(() => generateTelemetryData(2, 0.5), [generateTelemetryData]);
-  const dustData = React.useMemo(() => generateTelemetryData(150, 80), [generateTelemetryData]);
-  const batteryData = React.useMemo(() => generateTelemetryData(92, 8), [generateTelemetryData]);
-  const powerData = React.useMemo(() => generateTelemetryData(410, 50), [generateTelemetryData]);
-  const pressureData = React.useMemo(() => generateTelemetryData(6.35, 0.8), [generateTelemetryData]);
-  const commData = React.useMemo(() => generateTelemetryData(90, 10), [generateTelemetryData]);
+
+  // Temperature in Kelvin (as expected by TelemetryPanel — 203K ≈ -70°C Mars average)
+  const tempData = React.useMemo(
+    () => weatherRange.map(w => w.temperature_k),
+    [weatherRange]
+  );
+  // Wind speed in m/s
+  const windData = React.useMemo(
+    () => weatherRange.map(w => w.wind_speed),
+    [weatherRange]
+  );
+  // Radiation in mSv/day scaled to match display (×1000 for μSv display)
+  const radiationData = React.useMemo(
+    () => weatherRange.map(w => Math.round(w.radiation_msv_day * 1000 * 10) / 10),
+    [weatherRange]
+  );
+  // Distance: cumulative odometry values for the sol range
+  const distanceData = React.useMemo(() => {
+    const startSol = Math.max(0, (selectedSol || 0) - 49);
+    return Array.from({ length: weatherRange.length }, (_, i) =>
+      getRoverDistanceForSol(startSol + i)
+    );
+  }, [weatherRange, selectedSol]);
+  // Dust opacity (tau) scaled to 0-300 range matching display
+  const dustData = React.useMemo(
+    () => weatherRange.map(w => Math.round(w.dust_opacity * 150)),
+    [weatherRange]
+  );
+  // Battery health — slow degradation model (no random, starts at 100%)
+  const batteryData = React.useMemo(() => {
+    const startSol = Math.max(0, (selectedSol || 0) - 49);
+    return Array.from({ length: weatherRange.length }, (_, i) =>
+      Math.round(Math.max(70, 97 - (startSol + i) * 0.006) * 10) / 10
+    );
+  }, [weatherRange, selectedSol]);
+  // Power generation in W — seasonal solar irradiance model
+  const powerData = React.useMemo(
+    () => weatherRange.map(w => {
+      // Mars solar power peaks at perihelion (Ls≈250), dips at aphelion (Ls≈70)
+      const lsRad = (w.ls * Math.PI) / 180;
+      return Math.round(380 + 60 * Math.cos(lsRad - Math.PI * 1.39));
+    }),
+    [weatherRange]
+  );
+  // Atmospheric pressure in hPa (Mars ~6-9 hPa ≈ 600-900 Pa)
+  const pressureData = React.useMemo(
+    () => weatherRange.map(w => w.pressure_hpa),
+    [weatherRange]
+  );
+  // Communications link quality — based on Earth-Mars distance cycle (~780 days)
+  const commData = React.useMemo(() => {
+    const startSol = Math.max(0, (selectedSol || 0) - 49);
+    return Array.from({ length: weatherRange.length }, (_, i) => {
+      const sol = startSol + i;
+      // Earth-Mars synodic period ≈ 780 days ≈ 759 sols; opposition gives best signal
+      const synodicFrac = (sol % 759) / 759;
+      return Math.round((88 + 10 * Math.cos(synodicFrac * 2 * Math.PI)) * 10) / 10;
+    });
+  }, [weatherRange, selectedSol]);
 
   useEffect(() => {
     fetchRoverData();

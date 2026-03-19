@@ -1,33 +1,43 @@
 // Mission Timeline Data Sources & Events
 // Comprehensive Sol-based mission data for Perseverance rover
+import { generateRealRoverPath } from './perseveranceWaypoints.js';
+//
+// Coordinate notes:
+//   Landing site: 18.4447°N, 77.4508°E (exact — NASA official)
+//   All other event coordinates: approximate from published NASA traverse maps.
+//   Traverse direction: south into Séítah → northwest to ancient river delta (WEST of landing).
+//
+// Sources: NASA/JPL mission updates, Farley et al. (2022) Science, JPL traverse maps
 
 // Mission phases and major events
 export const MISSION_PHASES = {
-  LANDING: { name: 'Landing & Checkout', color: '#4CAF50', sols: [0, 60] },
-  EXPLORATION: { name: 'Crater Floor Exploration', color: '#2196F3', sols: [61, 235] },
-  DELTA_APPROACH: { name: 'Delta Approach', color: '#FF9800', sols: [236, 414] },
-  DELTA_CAMPAIGN: { name: 'Delta Campaign', color: '#9C27B0', sols: [415, 707] },
-  SAMPLE_DEPOT: { name: 'Sample Depot Operations', color: '#F44336', sols: [708, 900] },
-  CRATER_RIM: { name: 'Crater Rim Exploration', color: '#795548', sols: [901, 1700] }
+  LANDING:      { name: 'Landing & Checkout',        color: '#4CAF50', sols: [0,   60]   },
+  EXPLORATION:  { name: 'Crater Floor Exploration',  color: '#2196F3', sols: [61,  235]  },
+  DELTA_APPROACH: { name: 'Delta Approach',          color: '#FF9800', sols: [236, 414]  },
+  DELTA_CAMPAIGN: { name: 'Delta Campaign',          color: '#9C27B0', sols: [415, 707]  },
+  SAMPLE_DEPOT: { name: 'Sample Depot Operations',   color: '#F44336', sols: [708, 900]  },
+  CRATER_RIM:   { name: 'Crater Rim Exploration',    color: '#795548', sols: [901, 1700] }
 };
 
-// Detailed mission events with Sol-accurate data
+// Detailed mission events with Sol-accurate data.
+// Coordinates reflect the actual traverse: south from landing, then northwest to the delta.
+// The ancient river delta (fan front) is ~2.5km WEST of the landing site (lower longitude).
 export const MISSION_EVENTS = {
   0: {
     type: 'landing',
     title: 'Landing at Jezero Crater',
-    description: 'Successfully landed in Jezero Crater using sky crane technology',
-    coordinates: { lat: 18.4447, lon: 77.4508 },
-    significance: 'high',
+    description: 'Successfully landed in Jezero Crater using sky crane technology. Touchdown at Octavia E. Butler Landing Site.',
+    coordinates: { lat: 18.4447, lon: 77.4508 }, // EXACT — NASA official
+    significance: 'historic',
     cameras_active: ['navcam', 'hazcam'],
     science_objectives: ['Terrain assessment', 'System health checks']
   },
-  
+
   3: {
     type: 'milestone',
     title: 'First Wheel Movement',
-    description: 'First successful drive test - 6.5 meters',
-    coordinates: { lat: 18.4448, lon: 77.4509 },
+    description: 'First successful drive test — 6.5 meters. Perseverance proves its wheels work on Mars.',
+    coordinates: { lat: 18.4446, lon: 77.4507 }, // ~6m from landing
     significance: 'medium',
     distance_driven: 6.5
   },
@@ -35,8 +45,8 @@ export const MISSION_EVENTS = {
   18: {
     type: 'science',
     title: 'First Rock Analysis',
-    description: 'PIXL and SHERLOC analysis of "Yeehgo" rock',
-    coordinates: { lat: 18.4452, lon: 77.4515 },
+    description: 'PIXL and SHERLOC contact analysis of "Yeehgo" rock outcrop — first in-situ science.',
+    coordinates: { lat: 18.4444, lon: 77.4506 },
     significance: 'high',
     samples: ['yeehgo_analysis'],
     instruments: ['PIXL', 'SHERLOC', 'SUPERCAM']
@@ -45,8 +55,8 @@ export const MISSION_EVENTS = {
   43: {
     type: 'companion',
     title: 'Ingenuity Helicopter Deployment',
-    description: 'Ingenuity helicopter deployed from rover belly',
-    coordinates: { lat: 18.4456, lon: 77.4518 },
+    description: 'Ingenuity helicopter deployed from rover belly onto Wright Brothers Field airstrip.',
+    coordinates: { lat: 18.4440, lon: 77.4499 }, // Rover drove SW to the airstrip
     significance: 'high',
     related_mission: 'Ingenuity Mars Helicopter'
   },
@@ -54,8 +64,8 @@ export const MISSION_EVENTS = {
   58: {
     type: 'companion',
     title: 'Ingenuity First Flight',
-    description: 'First powered controlled flight on another planet',
-    coordinates: { lat: 18.4457, lon: 77.4519 },
+    description: 'First powered controlled flight on another planet — 3m altitude, 39 seconds airborne.',
+    coordinates: { lat: 18.4437, lon: 77.4496 }, // Wright Brothers Field
     significance: 'historic',
     flight_data: { altitude: 3, duration: 39, distance: 0 }
   },
@@ -63,17 +73,17 @@ export const MISSION_EVENTS = {
   76: {
     type: 'sample',
     title: 'First Coring Attempt',
-    description: 'First attempt at collecting core sample from "Roubion" rock',
-    coordinates: { lat: 18.4461, lon: 77.4523 },
+    description: 'First attempt at collecting core sample from "Roubion" rock. Rock was too crumbly — no sample retained.',
+    coordinates: { lat: 18.4427, lon: 77.4486 }, // Moving south
     significance: 'high',
-    outcome: 'No sample collected - rock was too crumbly'
+    outcome: 'No sample collected — rock was too crumbly'
   },
 
   190: {
     type: 'sample',
-    title: 'First Successful Sample',
-    description: 'Successfully collected first rock sample from "Rochette"',
-    coordinates: { lat: 18.4478, lon: 77.4542 },
+    title: 'First Successful Rock Core',
+    description: 'Successfully cored and collected first rock sample from "Rochette" in South Séítah region.',
+    coordinates: { lat: 18.4308, lon: 77.4497 }, // South Séítah — south of landing
     significance: 'historic',
     sample_name: 'Rochette',
     sample_number: 1
@@ -81,12 +91,12 @@ export const MISSION_EVENTS = {
 
   235: {
     type: 'milestone',
-    title: 'One Year on Mars',
-    description: 'Completed one Earth year of operations on Mars',
-    coordinates: { lat: 18.4485, lon: 77.4555 },
+    title: 'One Earth Year on Mars',
+    description: 'Completed one Earth year of surface operations. ~5.15 km driven, 6 samples collected, 21 Ingenuity flights witnessed.',
+    coordinates: { lat: 18.4285, lon: 77.4502 }, // Deep South Séítah
     significance: 'high',
     stats: {
-      distance_traveled: 2.6,
+      distance_traveled: 5.15,  // NASA published km at one year
       samples_collected: 6,
       flights_witnessed: 21
     }
@@ -95,28 +105,28 @@ export const MISSION_EVENTS = {
   414: {
     type: 'exploration',
     title: 'Ancient River Delta Arrival',
-    description: 'Reached the base of the ancient river delta formation',
-    coordinates: { lat: 18.4512, lon: 77.4598 },
+    description: 'Reached Hawksbill Gap — the base of the ancient river delta fan front scarp, ~2.5km northwest of landing.',
+    coordinates: { lat: 18.4470, lon: 77.4242 }, // Northwest of landing — delta front is WEST
     significance: 'high',
-    geological_significance: 'Potential biosignatures in ancient sedimentary layers'
+    geological_significance: 'Sedimentary fan deposits with highest potential for preserved biosignatures'
   },
 
   500: {
     type: 'sample',
-    title: 'Delta Sample Collection',
-    description: 'Collected samples from sedimentary rocks in ancient river delta',
-    coordinates: { lat: 18.4523, lon: 77.4615 },
+    title: 'Wildcat Ridge — Delta Sediment Sample',
+    description: 'Collected sedimentary rock core from "Wildcat Ridge" — possible ancient lakebed material with organic potential.',
+    coordinates: { lat: 18.4535, lon: 77.4105 }, // Up the delta fan
     significance: 'high',
     sample_name: 'Wildcat Ridge',
     sample_number: 12,
-    science_value: 'High potential for preserved organic matter'
+    science_value: 'High potential for preserved organic matter in ancient lake sediments'
   },
 
   707: {
     type: 'milestone',
-    title: 'Sample Depot Creation',
-    description: 'Began creating sample depot for future Mars Sample Return mission',
-    coordinates: { lat: 18.4535, lon: 77.4628 },
+    title: 'Three Forks Sample Depot',
+    description: 'Created sample depot at Three Forks — 10 titanium tubes deposited for future Mars Sample Return mission.',
+    coordinates: { lat: 18.4448, lon: 77.4335 }, // Base of delta fan — returned down
     significance: 'historic',
     depot_samples: 10
   },
@@ -124,8 +134,8 @@ export const MISSION_EVENTS = {
   900: {
     type: 'exploration',
     title: 'Crater Rim Ascent',
-    description: 'Began challenging ascent to Jezero Crater rim',
-    coordinates: { lat: 18.4545, lon: 77.4645 },
+    description: 'Began ascending toward Jezero Crater rim — highest elevation in the mission so far.',
+    coordinates: { lat: 18.4568, lon: 77.4005 }, // Northwest, climbing
     significance: 'high',
     elevation_gain: 200
   },
@@ -133,11 +143,11 @@ export const MISSION_EVENTS = {
   1000: {
     type: 'milestone',
     title: 'Sol 1000 Achievement',
-    description: '1000 sols of successful Mars operations',
-    coordinates: { lat: 18.4558, lon: 77.4662 },
+    description: '1000 sols of successful Mars surface operations — 24.97 km driven, 24 samples collected.',
+    coordinates: { lat: 18.4615, lon: 77.3968 }, // Belva Crater region
     significance: 'historic',
     stats: {
-      distance_traveled: 24.97,
+      distance_traveled: 24.97, // NASA published
       samples_collected: 24,
       rock_analysis: 300,
       weather_reports: 1000
@@ -170,53 +180,9 @@ export const CAMERA_CONFIGS = {
   }
 };
 
-// Generate rover path coordinates based on mission timeline
+// Generate rover path coordinates using real published NASA traverse waypoints
 export const generateRoverPath = (rover = 'perseverance', maxSol = 1000) => {
-  const path = [];
-  const events = Object.entries(MISSION_EVENTS).filter(([sol]) => parseInt(sol) <= maxSol);
-  
-  // Start with landing coordinates
-  let currentLat = 18.4447;
-  let currentLon = 77.4508;
-  
-  // Add landing point
-  path.push({ sol: 0, lat: currentLat, lon: currentLon, event: 'Landing' });
-  
-  // Generate path points based on events and interpolate between them
-  for (let sol = 1; sol <= maxSol; sol++) {
-    const event = MISSION_EVENTS[sol];
-    
-    if (event && event.coordinates) {
-      // Use actual event coordinates
-      currentLat = event.coordinates.lat;
-      currentLon = event.coordinates.lon;
-      path.push({
-        sol,
-        lat: currentLat,
-        lon: currentLon,
-        event: event.title,
-        type: event.type
-      });
-    } else {
-      // Interpolate position for sols without specific events
-      const progress = sol / maxSol;
-      const exploration_factor = 0.002; // How far the rover explores
-      
-      // Small random walk simulation
-      const noise = (Math.sin(sol * 0.1) + Math.cos(sol * 0.15)) * 0.00005;
-      currentLat += noise + (progress * exploration_factor * 0.3);
-      currentLon += noise + (progress * exploration_factor * 0.7);
-      
-      path.push({
-        sol,
-        lat: currentLat,
-        lon: currentLon,
-        interpolated: true
-      });
-    }
-  }
-  
-  return path;
+  return generateRealRoverPath(maxSol);
 };
 
 // Get mission events for specific sol range

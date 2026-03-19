@@ -5,12 +5,11 @@ import unifiedCache from './unifiedCacheSystem.js';
 import performanceMonitor from './performanceMonitor.js';
 import NASAApiService from './nasaApiService.js';
 import { getCurrentMaxSol } from '../utils/nasaManifestUtils.js';
+import { getMarsWeather } from './marsWeatherService.js';
+import { getPositionForSol, getDistanceForSol, generateRealRoverPath } from '../data/perseveranceWaypoints.js';
 
 const NASA_API_KEY = (process.env.REACT_APP_NASA_API_KEY || process.env.NASA_API_KEY || 'DEMO_KEY').replace(/`/g, '');
 const NASA_BASE_URL = 'https://api.nasa.gov/mars-photos/api/v1';
-
-// Mission constants
-const MISSION_TOTAL_DISTANCE_KM = '28.45'; // Fixed total mission distance traveled to date (actual Perseverance cumulative distance)
 
 // Initialize NASA API service for unified access
 const nasaApiService = new NASAApiService();
@@ -19,89 +18,9 @@ const nasaApiService = new NASAApiService();
 // Note: All performance tracking now handled by performanceMonitor
 // Note: All error handling now handled by nasaApiService
 
-// Optimized route data generation using mathematical formulas and unified caching
-const generateMockRouteData = (maxSol) => {
-  // Cache temporarily disabled - direct calculation
-  // const cacheKey = `route_${maxSol}`;
-  // const cached = unifiedCache.get(cacheKey);
-  // if (cached) {
-  //   performanceMonitor.recordCacheHit();
-  //   return cached;
-  // }
-  
-  // performanceMonitor.recordCacheMiss();
-  
-  // Perseverance landing site coordinates in Jezero Crater
-  const baseLat = 18.4447;
-  const baseLon = 77.4508;
-  
-  // Optimized generation using Array.from instead of loop
-  const route = Array.from({ length: maxSol + 1 }, (_, sol) => {
-    // Mathematical coordinate calculation for better performance
-    const latOffset = (sol * 0.0001) * (sol % 3 !== 0 ? 1 : -0.5);
-    const lonOffset = (sol * 0.0002) * (sol % 2 === 0 ? 1 : -0.3);
-    
-    return {
-      lat: baseLat + latOffset,
-      lon: baseLon + lonOffset,
-      sol: sol
-    };
-  });
-  
-  // Cache result temporarily disabled
-  // unifiedCache.set(cacheKey, route);
-  
-  return route;
-};
-
-// Highly optimized distance calculation using mathematical formulas and unified cache memoization
-const calculateRealisticDistance = (sol, missionPhase, maxSol) => {
-  // Cache temporarily disabled - direct calculation
-  // const cacheKey = `distance_${sol}_${missionPhase}`;
-  // const cached = unifiedCache.get(cacheKey);
-  // if (cached) {
-  //   performanceMonitor.recordCacheHit();
-  //   return cached;
-  // }
-  
-  // performanceMonitor.recordCacheMiss();
-  
-  // Mission patterns optimized for mathematical calculation
-  const missionPatterns = {
-    'Landing & Checkout': { avgDistance: 0.05, drivingDays: 0.1 },
-    'Exploration Preparation': { avgDistance: 0.15, drivingDays: 0.3 },
-    'Crater Floor Exploration': { avgDistance: 0.25, drivingDays: 0.6 },
-    'Delta Formation Study': { avgDistance: 0.22, drivingDays: 0.5 },
-    'Sample Collection Campaign': { avgDistance: 0.18, drivingDays: 0.4 },
-    'Extended Mission Operations': { avgDistance: 0.28, drivingDays: 0.7 }
-  };
-
-  const pattern = missionPatterns[missionPhase] || { avgDistance: 0.2, drivingDays: 0.5 };
-  
-  // Mathematical approximation instead of O(n) iteration
-  const baseDistance = pattern.avgDistance * 1000; // Convert to meters
-  const drivingFraction = pattern.drivingDays;
-  
-  // Seasonal factor using continuous mathematical function
-  const marsYearFraction = (sol % 687) / 687;
-  const seasonalFactor = 0.85 + 0.3 * Math.cos(2 * Math.PI * marsYearFraction);
-  
-  // Optimized mathematical approach - integral approximation
-  const averageDailyDistance = baseDistance * drivingFraction * seasonalFactor;
-  const terrainVariationFactor = 0.85; // Average terrain efficiency
-  const weatherVariationFactor = 1.0; // Average weather efficiency
-  
-  // Calculate using mathematical formula instead of loop
-  const totalDistance = sol * averageDailyDistance * terrainVariationFactor * weatherVariationFactor;
-  
-  // Add controlled realistic variation using mathematical function
-  const variationFactor = 1 + (Math.sin(sol * 0.01) * 0.1);
-  const finalDistance = Math.max(0, (totalDistance * variationFactor) / 1000); // Convert to km
-  
-  // Cache temporarily disabled
-  // unifiedCache.set(cacheKey, finalDistance);
-  
-  return finalDistance;
+// Get distance traveled for a sol using published NASA odometry data
+const calculateRealisticDistance = (sol) => {
+  return getDistanceForSol(sol);
 };
 
 // Calculate mission duration and statistics
@@ -151,9 +70,8 @@ const fetchRealTelemetryData = async (sol, rover = 'perseverance', providedManif
     // Get mission phase for accurate calculations based on the requested sol
     const missionPhase = getMissionPhase(sol);
     
-    // Calculate realistic distance traveled up to the requested sol
-    // This ensures distance reflects progress up to the specific sol being viewed
-    const realisticDistance = calculateRealisticDistance(sol, missionPhase, roverManifest.max_sol);
+    // Get real distance from published NASA odometry data
+    const realisticDistance = calculateRealisticDistance(sol);
     
     // Calculate mission duration
     const missionDuration = calculateMissionDuration(
@@ -185,8 +103,8 @@ const fetchRealTelemetryData = async (sol, rover = 'perseverance', providedManif
       // Calculate mission phase
       mission_phase: missionPhase,
       
-      // Real environmental data estimates based on Mars seasonal patterns
-      environmental: calculateEnvironmentalData(sol),
+      // Real environmental data from NASA APIs (MAAS2/InSight) with physics fallback
+      environmental: await getMarsWeather(sol),
       
       // Data freshness timestamp
       last_updated: new Date().toISOString(),
@@ -267,7 +185,7 @@ const calculateEnvironmentalData = (sol) => {
 
 // Enhanced telemetry generation with real Mars data patterns (fallback)
 const generateEnhancedTelemetry = async (sol) => {
-  const environmental = calculateEnvironmentalData(sol);
+  const environmental = await getMarsWeather(sol);
   // Use real NASA max_sol for current mission estimate
   let estimatedMaxSol;
   try {
@@ -416,11 +334,12 @@ export const getRoverData = async (sol = null) => {
       availableSols.push(i);
     }
     
-    // Generate route data
-    const routeData = generateMockRouteData(selectedSol);
-    const currentPosition = routeData[routeData.length - 1] || {
-      lat: 18.4447,
-      lon: 77.4508,
+    // Generate route data using real NASA-published traverse waypoints
+    const routeData = generateRealRoverPath(selectedSol);
+    const currentPositionData = getPositionForSol(selectedSol);
+    const currentPosition = {
+      lat: currentPositionData.lat,
+      lon: currentPositionData.lon,
       sol: selectedSol
     };
     
@@ -488,7 +407,7 @@ export const getRoverData = async (sol = null) => {
         sol: selectedSol, // Only this field shows the currently selected sol
         // All other aggregates use mission max_sol for consistency
         maxSol: missionMaxSol, // Total mission sol count (never changes with timeline selection)
-        totalDistance: MISSION_TOTAL_DISTANCE_KM, // Always show fixed total mission distance (never changes with timeline selection)
+        totalDistance: getDistanceForSol(missionMaxSol).toFixed(2), // Real published odometry
         totalPhotos: realTelemetry?.total_photos || Math.max(250000, maxSolForCalculation * 180), // Total photos using mission max_sol
         missionStatus: realTelemetry?.mission_status || 'active', // Live mission status from NASA
         missionDuration: realTelemetry?.mission_duration, // Mission duration statistics
@@ -529,10 +448,11 @@ export const getRoverData = async (sol = null) => {
       console.warn('Failed to get current max_sol for fallback, using default:', error);
       fallbackSol = sol !== null ? sol : 1650; // Updated fallback higher than 1000
     }
-    const fallbackRouteData = generateMockRouteData(fallbackSol);
-    const fallbackCurrentPosition = fallbackRouteData[fallbackRouteData.length - 1] || {
-      lat: 18.4447,
-      lon: 77.4508,
+    const fallbackRouteData = generateRealRoverPath(fallbackSol);
+    const fallbackPosData = getPositionForSol(fallbackSol);
+    const fallbackCurrentPosition = {
+      lat: fallbackPosData.lat,
+      lon: fallbackPosData.lon,
       sol: fallbackSol
     };
     
@@ -547,7 +467,7 @@ export const getRoverData = async (sol = null) => {
         sol: fallbackSol, // Only this field shows the currently selected sol
         // All other aggregates use mission max_sol for consistency
         maxSol: fallbackTelemetry.max_sol,
-        totalDistance: MISSION_TOTAL_DISTANCE_KM, // Always show fixed total mission distance (never changes with timeline selection)
+        totalDistance: getDistanceForSol(fallbackTelemetry.max_sol).toFixed(2), // Real published odometry
         totalPhotos: fallbackTelemetry.total_photos, // Mission total photos using max_sol
         missionStatus: fallbackTelemetry.mission_status,
         missionDuration: fallbackTelemetry.mission_duration,
