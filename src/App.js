@@ -82,6 +82,7 @@ function App() {
         // Force refresh: clear cache and fetch new data
         unifiedCache.invalidate(cacheKey);
         response = await getRoverData(sol);
+        unifiedCache.set(cacheKey, response);
         appPerformanceMetrics.cacheMisses++;
       } else {
         // Check unified cache first
@@ -91,6 +92,7 @@ function App() {
           appPerformanceMetrics.cacheHits++;
         } else {
           response = await getRoverData(sol);
+          unifiedCache.set(cacheKey, response);
           appPerformanceMetrics.cacheMisses++;
         }
       }
@@ -277,7 +279,7 @@ function App() {
             <div className="map-info">
               <div className="map-title">SURFACE OPERATIONS MAP</div>
               <div className="map-coordinates">
-                {roverData?.map?.current_position?.lat?.toFixed(4) || '0.0000'}°N, {roverData?.map?.current_position?.lon?.toFixed(4) || '0.0000'}°E | Elevation: 4559 M
+                {roverData?.map?.current_position?.lat?.toFixed(4) || '0.0000'}°N, {roverData?.map?.current_position?.lon?.toFixed(4) || '0.0000'}°E | {roverData?.map?.current_position?.confidence || 'curated'} route | Photos joined by sol
               </div>
             </div>
           </div>
@@ -291,6 +293,8 @@ function App() {
               selectedSol={selectedSol}
               onLocationClick={handleLocationClick}
               zoomLevel={mapZoomLevel}
+              cameras={roverData.cameras}
+              routeConfidence={roverData.map.route_confidence}
             />
           )}
           

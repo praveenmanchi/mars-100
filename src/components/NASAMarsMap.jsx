@@ -7,7 +7,7 @@ import './EnhancedNASAMarsMap.css';
 // Import our NASA Trek service and mission data
 import { nasaTrekService, MARS_TILE_LAYERS, selectOptimalLayer, MARS_CRS } from '../services/nasaTrekService.js';
 import { getBestMarsLayer } from '../services/simpleMarsMap.js';
-import { MISSION_EVENTS, getMissionPhase, generateRoverPath } from '../data/missionTimeline.js';
+import { MISSION_EVENTS, getMissionPhase } from '../data/missionTimeline.js';
 
 // Fix for default Leaflet marker icons
 delete L.Icon.Default.prototype._getIconUrl;
@@ -18,15 +18,17 @@ L.Icon.Default.mergeOptions({
 });
 
 // Enhanced NASA Mars Map Component with Real Trek Integration
-const NASAMarsMap = ({ 
-  route, 
-  currentPosition, 
-  selectedSol, 
-  onLocationClick, 
+const NASAMarsMap = ({
+  route,
+  currentPosition,
+  selectedSol,
+  onLocationClick,
   onEventClick,
   autoCenter = true,
   showControls = true,
-  zoomLevel // Legacy prop for backward compatibility
+  zoomLevel, // Legacy prop for backward compatibility
+  cameras = [],
+  routeConfidence
 }) => {
   // State management
   const [map, setMap] = useState(null);
@@ -36,19 +38,22 @@ const NASAMarsMap = ({
   const [mapZoomLevel, setMapZoomLevel] = useState(10);
   const [layerSwitcherOpen, setLayerSwitcherOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState(null);
-  const [routePath, setRoutePath] = useState(null);
-  
+
   // Refs
   const mapRef = useRef(null);
   const mapContainerRef = useRef(null);
   const tileLayersRef = useRef({});
   const markersRef = useRef([]);
   const zoomControlRef = useRef(null);
+  const routeLayersRef = useRef([]);
 
-  // Generate rover path data
-  const roverPath = React.useMemo(() => {
-    return generateRoverPath('perseverance', selectedSol || 1000);
-  }, [selectedSol]);
+  const selectedSolPhotos = React.useMemo(() => {
+    return cameras.flatMap((camera) =>
+      (camera.images || [])
+        .filter((image) => !selectedSol || image.sol === selectedSol)
+        .map((image) => ({ ...image, cameraName: image.cameraName || camera.name }))
+    );
+  }, [cameras, selectedSol]);
 
   // Initialize map on component mount
   useEffect(() => {
@@ -67,7 +72,7 @@ const NASAMarsMap = ({
       }
 
       const mapInstance = L.map(mapContainerRef.current, {
-        crs: L.CRS.EPSG4326, // Use EPSG:4326 for NASA Trek EQ layers
+        crs: MARS_CRS, // Mars equirectangular lat/lon CRS for NASA Trek EQ layers
         center: [18.4447, 77.4508], // Perseverance landing site
         zoom: zoomLevel || 10, // Use legacy zoomLevel prop if provided
         maxZoom: 18,
@@ -88,7 +93,7 @@ const NASAMarsMap = ({
       // Try to initialize NASA Trek layers, fall back to simple Mars map
       let layers = {};
       let initialLayer = null;
-      
+
       try {
         layers = nasaTrekService.createLayerGroup();
         tileLayersRef.current = layers;
@@ -96,7 +101,7 @@ const NASAMarsMap = ({
       } catch (error) {
         console.warn('NASA Trek layers failed to load, using fallback Mars map');
       }
-      
+
       // If NASA Trek fails, use simple Mars layer as fallback
       if (!initialLayer) {
         initialLayer = getBestMarsLayer();
@@ -104,7 +109,7 @@ const NASAMarsMap = ({
         tileLayersRef.current = layers;
         setCurrentLayer('fallback');
       }
-      
+
       if (initialLayer) {
         mapInstance.addLayer(initialLayer);
       }
@@ -121,7 +126,7 @@ const NASAMarsMap = ({
       mapInstance.on('zoomend', () => {
         const newZoom = mapInstance.getZoom();
         setMapZoomLevel(newZoom);
-        
+
         // Switch to optimal layer based on zoom if auto-centering is enabled
         if (autoCenter) {
           const optimalLayer = selectOptimalLayer(newZoom);
@@ -150,7 +155,7 @@ const NASAMarsMap = ({
         mapRef.current.removeControl(zoomControlRef.current);
         zoomControlRef.current = null;
       }
-      
+
       if (mapRef.current) {
         mapRef.current.remove();
         setMap(null);
@@ -181,10 +186,10 @@ const NASAMarsMap = ({
 
     // Switch layers
     const success = nasaTrekService.switchLayer(map, currentLayer, layerId);
-    
+
     if (success) {
       setCurrentLayer(layerId);
-      
+
       // Attribution is handled by the layers themselves
       // No need to manually set prefix since layers include attribution
     }
@@ -199,55 +204,130 @@ const NASAMarsMap = ({
     }, 800);
   }, [map, currentLayer]);
 
-  // Update route visualization
+  // Update route visualization from curated/interpolated route prop.
   useEffect(() => {
-    if (!map || !roverPath?.length) return;
+    if (!map || !route?.length) return;
 
-    // Clear existing route
-    if (routePath) {
-      map.removeLayer(routePath);
-    }
+    routeLayersRef.current.forEach(layer => {
+      map.removeLayer(layer);
+    });
+    routeLayersRef.current = [];
 
-    // Clear existing markers
     markersRef.current.forEach(marker => {
       map.removeLayer(marker);
     });
     markersRef.current = [];
 
-    // Create route path with mission phase coloring
-    const pathCoords = roverPath
-      .filter(point => point.sol <= (selectedSol || 1000))
+    const visibleRoute = route.filter(point => point.sol <= (selectedSol || point.sol));
+    const confirmedCoords = visibleRoute
+      .filter(point => !point.interpolated)
       .map(point => [point.lat, point.lon]);
+    const allCoords = visibleRoute.map(point => [point.lat, point.lon]);
 
-    if (pathCoords.length > 1) {
-      const newRoutePath = L.polyline(pathCoords, {
-        color: '#00ff88',
+    if (allCoords.length > 1) {
+      const estimatedPath = L.polyline(allCoords, {
+        color: '#f59e0b',
         weight: 3,
-        opacity: 0.8,
-        dashArray: '10, 5',
+        opacity: 0.75,
+        dashArray: '8, 8',
         lineCap: 'round',
         lineJoin: 'round'
       }).addTo(map);
-
-      setRoutePath(newRoutePath);
+      routeLayersRef.current.push(estimatedPath);
     }
 
-    // Add event markers
+    if (confirmedCoords.length > 1) {
+      const confirmedPath = L.polyline(confirmedCoords, {
+        color: '#00ff88',
+        weight: 4,
+        opacity: 0.9,
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(map);
+      routeLayersRef.current.push(confirmedPath);
+    }
+
+    const selectedPoint = currentPosition || visibleRoute[visibleRoute.length - 1];
+    if (selectedPoint) {
+      const selectedIcon = L.divIcon({
+        html: `
+          <div class="rover-position-marker ${selectedPoint.interpolated ? 'estimated' : 'confirmed'}">
+            <span>🚙</span>
+          </div>
+        `,
+        className: 'custom-rover-marker',
+        iconSize: [34, 34],
+        iconAnchor: [17, 17]
+      });
+
+      const marker = L.marker([selectedPoint.lat, selectedPoint.lon], {
+        icon: selectedIcon,
+        zIndexOffset: 2000
+      }).addTo(map);
+
+      marker.bindPopup(`
+        <div class="nasa-route-popup">
+          <h4>Sol ${selectedPoint.sol} Rover Position</h4>
+          <p>${selectedPoint.label || 'Selected mission location'}</p>
+          <div><strong>Earth date:</strong> ${selectedPoint.earthDate || 'Unknown'}</div>
+          <div><strong>Position source:</strong> ${selectedPoint.source || 'route service'}</div>
+          <div><strong>Confidence:</strong> ${selectedPoint.confidence || 'unknown'}</div>
+          <div><strong>Photos at sol:</strong> ${selectedSolPhotos.length}</div>
+          ${selectedPoint.interpolated ? '<div class="popup-warning">Estimated/interpolated route point; NASA photos are not geotagged.</div>' : ''}
+        </div>
+      `, { maxWidth: 280, className: 'nasa-event-popup' });
+
+      markersRef.current.push(marker);
+    }
+
+    if (selectedPoint && selectedSolPhotos.length > 0) {
+      const imageMarkerIcon = L.divIcon({
+        html: `
+          <div class="photo-cluster-marker">
+            <span>📷</span>
+            <b>${selectedSolPhotos.length}</b>
+          </div>
+        `,
+        className: 'custom-photo-marker',
+        iconSize: [38, 38],
+        iconAnchor: [19, 19]
+      });
+
+      const imageMarker = L.marker([selectedPoint.lat, selectedPoint.lon], {
+        icon: imageMarkerIcon,
+        zIndexOffset: 2100
+      }).addTo(map);
+
+      const thumbnails = selectedSolPhotos.slice(0, 4).map((photo) => `
+        <img src="${photo.url}" alt="${photo.cameraName || 'NASA rover image'}" loading="lazy" />
+      `).join('');
+
+      imageMarker.bindPopup(`
+        <div class="nasa-photo-popup">
+          <h4>NASA Images • Sol ${selectedSol || selectedPoint.sol}</h4>
+          <p>${selectedSolPhotos.length} image${selectedSolPhotos.length === 1 ? '' : 's'} joined to this route point by sol.</p>
+          <div class="photo-popup-grid">${thumbnails}</div>
+          <div class="popup-warning">Image records are NASA metadata; map position comes from the curated/interpolated route.</div>
+        </div>
+      `, { maxWidth: 320, className: 'nasa-event-popup' });
+
+      markersRef.current.push(imageMarker);
+    }
+
+    // Add event markers at curated mission anchors.
     const currentEvents = Object.entries(MISSION_EVENTS).filter(([sol]) => {
-      const solNum = parseInt(sol);
-      return solNum <= (selectedSol || 1000) && solNum >= 0;
+      const solNum = parseInt(sol, 10);
+      return solNum <= (selectedSol || Number.MAX_SAFE_INTEGER) && solNum >= 0;
     });
 
     currentEvents.forEach(([sol, event]) => {
       if (!event.coordinates) return;
 
-      const solNum = parseInt(sol);
+      const solNum = parseInt(sol, 10);
       const phase = getMissionPhase(solNum);
-      
-      // Create custom marker based on event type
       let markerColor = phase.color;
       let markerIcon = '●';
-      
+
       switch(event.type) {
         case 'landing':
           markerColor = '#4CAF50';
@@ -278,26 +358,8 @@ const NASAMarsMap = ({
           markerIcon = '📍';
       }
 
-      // Create custom HTML marker
       const customIcon = L.divIcon({
-        html: `
-          <div style="
-            background: ${markerColor};
-            border: 3px solid #ffffff;
-            border-radius: 50%;
-            width: 24px;
-            height: 24px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 12px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.3);
-            cursor: pointer;
-            transition: transform 0.2s ease;
-          " onmouseover="this.style.transform='scale(1.3)'" onmouseout="this.style.transform='scale(1)'">
-            ${markerIcon}
-          </div>
-        `,
+        html: `<div class="mission-event-marker" style="background:${markerColor}">${markerIcon}</div>`,
         className: 'custom-event-marker',
         iconSize: [24, 24],
         iconAnchor: [12, 12]
@@ -305,77 +367,19 @@ const NASAMarsMap = ({
 
       const marker = L.marker([event.coordinates.lat, event.coordinates.lon], {
         icon: customIcon,
-        zIndexOffset: 1000 + (event.significance === 'historic' ? 100 : 
-                              event.significance === 'high' ? 50 : 0)
+        zIndexOffset: 1000 + (event.significance === 'historic' ? 100 : event.significance === 'high' ? 50 : 0)
       }).addTo(map);
 
-      // Create detailed popup
-      const popupContent = `
-        <div style="
-          font-family: 'Orbitron', monospace;
-          min-width: 250px;
-          padding: 8px;
-        ">
-          <h4 style="
-            margin: 0 0 8px 0;
-            color: ${markerColor};
-            font-size: 14px;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-          ">Sol ${sol}: ${event.title}</h4>
-          
-          <p style="
-            margin: 8px 0;
-            font-size: 12px;
-            color: #333;
-            line-height: 1.4;
-          ">${event.description}</p>
-          
-          <div style="
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-top: 12px;
-            padding-top: 8px;
-            border-top: 1px solid #eee;
-            font-size: 10px;
-            color: #666;
-          ">
-            <span>📍 ${event.coordinates.lat.toFixed(4)}, ${event.coordinates.lon.toFixed(4)}</span>
-            <span style="
-              background: ${markerColor};
-              color: white;
-              padding: 2px 6px;
-              border-radius: 3px;
-              text-transform: uppercase;
-              font-weight: 600;
-            ">${event.type}</span>
-          </div>
-          
-          ${event.significance ? `
-            <div style="
-              margin-top: 8px;
-              font-size: 10px;
-              color: ${event.significance === 'historic' ? '#FF6B35' : '#2196F3'};
-              font-weight: 600;
-              text-transform: uppercase;
-              letter-spacing: 1px;
-            ">
-              ${event.significance === 'historic' ? '🌟 Historic Significance' : 
-                event.significance === 'high' ? '⭐ High Significance' : 
-                '• ' + event.significance + ' Significance'}
-            </div>
-          ` : ''}
+      marker.bindPopup(`
+        <div class="nasa-route-popup">
+          <h4>Sol ${sol}: ${event.title}</h4>
+          <p>${event.description}</p>
+          <div><strong>Coordinates:</strong> ${event.coordinates.lat.toFixed(4)}, ${event.coordinates.lon.toFixed(4)}</div>
+          <div><strong>Type:</strong> ${event.type}</div>
+          <div><strong>Source:</strong> curated mission event anchor</div>
         </div>
-      `;
+      `, { maxWidth: 300, className: 'nasa-event-popup' });
 
-      marker.bindPopup(popupContent, {
-        maxWidth: 300,
-        className: 'nasa-event-popup'
-      });
-
-      // Handle marker click
       marker.on('click', () => {
         setSelectedEvent({ sol: solNum, ...event });
         if (onEventClick) {
@@ -385,8 +389,7 @@ const NASAMarsMap = ({
 
       markersRef.current.push(marker);
     });
-
-  }, [map, roverPath, selectedSol, onEventClick]);
+  }, [map, route, selectedSol, selectedSolPhotos, currentPosition, onEventClick]);
 
   // Auto-center on current position or selected event
   useEffect(() => {
@@ -398,26 +401,26 @@ const NASAMarsMap = ({
     } else if (currentPosition) {
       // Center on current rover position
       map.setView([currentPosition.lat, currentPosition.lon], Math.max(10, mapZoomLevel));
-    } else if (roverPath && roverPath.length > 0) {
+    } else if (route && route.length > 0) {
       // Center on latest position from route
-      const latestPosition = roverPath[roverPath.length - 1];
+      const latestPosition = route[route.length - 1];
       if (latestPosition) {
         map.setView([latestPosition.lat, latestPosition.lon], Math.max(10, mapZoomLevel));
       }
     }
-  }, [map, selectedEvent, currentPosition, autoCenter, mapZoomLevel, roverPath]);
+  }, [map, selectedEvent, currentPosition, autoCenter, mapZoomLevel, route]);
 
   // Layer switching control component
   const LayerSwitcher = () => (
     <div className="nasa-layer-control">
-      <button 
+      <button
         className="layer-toggle-btn"
         onClick={() => setLayerSwitcherOpen(!layerSwitcherOpen)}
         title="Switch Imagery Layer"
       >
         🛰️ {nasaTrekService.getLayerInfo(currentLayer)?.name || 'Imagery'}
       </button>
-      
+
       {layerSwitcherOpen && (
         <div className="layer-options">
           {Object.values(MARS_TILE_LAYERS).map(layer => (
@@ -454,8 +457,8 @@ const NASAMarsMap = ({
                 {nasaTrekService.getLayerInfo(currentLayer)?.name}
               </div>
               <div className="loading-progress">
-                <div 
-                  className="loading-bar" 
+                <div
+                  className="loading-bar"
                   style={{ width: `${loadingProgress}%` }}
                 ></div>
               </div>
@@ -465,8 +468,8 @@ const NASAMarsMap = ({
       )}
 
       {/* Map container */}
-      <div 
-        ref={mapContainerRef} 
+      <div
+        ref={mapContainerRef}
         className="leaflet-map-container"
         style={{ width: '100%', height: '100%' }}
       />
@@ -476,7 +479,7 @@ const NASAMarsMap = ({
         <div className="map-controls-overlay">
           {/* Layer switcher */}
           <LayerSwitcher />
-          
+
           {/* Map info */}
           <div className="map-info-panel">
             <div className="info-item">
@@ -491,6 +494,20 @@ const NASAMarsMap = ({
               <span className="info-label">Layer:</span>
               <span className="info-value">{nasaTrekService.getLayerInfo(currentLayer)?.resolution}</span>
             </div>
+            <div className="info-item">
+              <span className="info-label">Route:</span>
+              <span className="info-value">{currentPosition?.confidence || routeConfidence?.source || 'curated'}</span>
+            </div>
+            <div className="info-item">
+              <span className="info-label">Images:</span>
+              <span className="info-value">{selectedSolPhotos.length} by sol</span>
+            </div>
+          </div>
+
+          <div className="route-legend">
+            <div><span className="legend-line confirmed"></span> Curated anchor route</div>
+            <div><span className="legend-line estimated"></span> Interpolated/projected</div>
+            <div><span className="legend-dot photos">📷</span> NASA photos joined by sol</div>
           </div>
 
           {/* Mission phase indicator */}
@@ -499,7 +516,7 @@ const NASAMarsMap = ({
               {(() => {
                 const phase = getMissionPhase(selectedSol);
                 return (
-                  <div 
+                  <div
                     className="phase-badge"
                     style={{ background: phase.color }}
                   >
@@ -517,7 +534,7 @@ const NASAMarsMap = ({
         <div className="selected-event-panel">
           <div className="event-header">
             <h4>Sol {selectedEvent.sol}: {selectedEvent.title}</h4>
-            <button 
+            <button
               className="close-event-btn"
               onClick={() => setSelectedEvent(null)}
             >

@@ -9,6 +9,11 @@ const Header = ({ roverData }) => {
         <div className="mission-info">
           <div className="mission-name">Mars Perseverance Rover</div>
           <div className="mission-location">Advanced Planetary Exploration Vehicle Dashboard (<span style={{color: 'white', fontWeight: 'bold'}}>Not Official site</span>)</div>
+          <div className="data-source-badges">
+            <span>NASA API: {roverData.header.apiStatus || 'active'}</span>
+            <span>Route: {roverData.map?.current_position?.confidence || 'curated'}</span>
+            <span>Telemetry: Estimated</span>
+          </div>
         </div>
       </div>
       

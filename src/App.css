@@ -3689,3 +3689,21 @@ body {
     padding: 16px;
   }
 }
+
+.data-source-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.data-source-badges span {
+  border: 1px solid rgba(0, 255, 136, 0.35);
+  border-radius: 999px;
+  color: #bbf7d0;
+  background: rgba(0, 255, 136, 0.08);
+  padding: 3px 7px;
+}
