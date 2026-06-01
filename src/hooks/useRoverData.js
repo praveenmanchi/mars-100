@@ -40,6 +40,7 @@ const useRoverData = () => {
         // Force refresh: clear cache and fetch new data
         unifiedCache.invalidate(cacheKey);
         response = await getRoverData(sol);
+        unifiedCache.set(cacheKey, response);
         appPerformanceMetrics.cacheMisses++;
       } else {
         // Check unified cache first
@@ -49,6 +50,7 @@ const useRoverData = () => {
           appPerformanceMetrics.cacheHits++;
         } else {
           response = await getRoverData(sol);
+          unifiedCache.set(cacheKey, response);
           appPerformanceMetrics.cacheMisses++;
         }
       }

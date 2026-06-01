@@ -16,9 +16,9 @@ const TelemetryPanel = ({
   return (
     <div className={`nasa-left-panel ${leftPanelCollapsed ? 'collapsed' : ''} ${telemetryMode === 'horizontal' ? 'horizontal-mode' : ''}`}>
       <div className="panel-header">
-        <h3>TELEMETRY DATA</h3>
-        <div className={`live-indicator ${isLiveMode ? 'live' : 'offline'}`}>
-          {isLiveMode ? 'LIVE' : 'OFFLINE'}
+        <h3>ESTIMATED TELEMETRY</h3>
+        <div className={`live-indicator ${isLiveMode ? 'live' : 'offline'}`} title={roverData?.header?.telemetryNote || 'Derived estimates based on NASA mission metadata'}>
+          {isLiveMode ? 'DERIVED' : 'OFFLINE'}
         </div>
       </div>
       
@@ -72,7 +72,7 @@ const TelemetryPanel = ({
                 
                 isLive={isLiveMode}
                 onClick={handleTelemetryCardClick}
-                subtitle="AVERAGE 200K | RANGE 180K-220K"
+                subtitle="DERIVED MODEL | NOT DIRECT NASA TELEMETRY"
                 telemetryType="temperature"
               />
             )}
@@ -85,7 +85,7 @@ const TelemetryPanel = ({
                 data={telemetryData.windData}
                 color="#0ea5e9"
                 type="bar"
-                subtitle="MAX 45 KMH | DIR NE"
+                subtitle="DERIVED MODEL | NOT DIRECT NASA TELEMETRY"
                 isLive={isLiveMode}
                 onClick={handleTelemetryCardClick}
                 telemetryType="wind-speed"
@@ -100,7 +100,7 @@ const TelemetryPanel = ({
                 data={telemetryData.radiationData}
                 color="#f59e0b"
                 type="bar"
-                subtitle="LEVEL NORMAL | SAFE RANGE"
+                subtitle="DERIVED MODEL | NOT DIRECT NASA TELEMETRY"
                 isLive={isLiveMode}
                 onClick={handleTelemetryCardClick}
                 telemetryType="radiation"
@@ -115,7 +115,7 @@ const TelemetryPanel = ({
                 data={telemetryData.distanceData}
                 color="#10b981"
                 type="line"
-                subtitle="CUMULATIVE DISTANCE"
+                subtitle="CURATED ROUTE + MISSION ESTIMATE"
                 isLive={isLiveMode}
                 onClick={handleTelemetryCardClick}
                 telemetryType="distance-traveled"
@@ -130,7 +130,7 @@ const TelemetryPanel = ({
                 data={telemetryData.dustData}
                 color="#8b5cf6"
                 type="bar"
-                subtitle="ATMOSPHERIC DUST LEVEL | OPACITY 0.8"
+                subtitle="DERIVED MODEL | NOT DIRECT NASA TELEMETRY"
                 isLive={isLiveMode}
                 onClick={handleTelemetryCardClick}
                 telemetryType="dust-properties"
@@ -145,7 +145,7 @@ const TelemetryPanel = ({
                 data={telemetryData.batteryData}
                 color="#e11d48"
                 type="line"
-                subtitle="POWER SYSTEM NOMINAL"
+                subtitle="DERIVED MODEL | NOT DIRECT NASA TELEMETRY"
                 isLive={isLiveMode}
                 onClick={handleTelemetryCardClick}
                 telemetryType="battery-charge"
@@ -160,7 +160,7 @@ const TelemetryPanel = ({
                 data={telemetryData.powerData}
                 color="#f59e0b"
                 type="bar"
-                subtitle="SOLAR ARRAY EFFICIENCY 98%"
+                subtitle="DERIVED MODEL | NOT DIRECT NASA TELEMETRY"
                 isLive={isLiveMode}
                 onClick={handleTelemetryCardClick}
                 telemetryType="power-generation"
@@ -175,7 +175,7 @@ const TelemetryPanel = ({
                 data={telemetryData.pressureData}
                 color="#06b6d4"
                 type="line"
-                subtitle="SEASONAL VARIATION NOMINAL"
+                subtitle="DERIVED MODEL | NOT DIRECT NASA TELEMETRY"
                 isLive={isLiveMode}
                 onClick={handleTelemetryCardClick}
                 telemetryType="atmospheric-pressure"
@@ -190,7 +190,7 @@ const TelemetryPanel = ({
                 data={telemetryData.commData}
                 color="#10b981"
                 type="bar"
-                subtitle="UPLINK/DOWNLINK NOMINAL"
+                subtitle="DERIVED MODEL | NOT DIRECT NASA TELEMETRY"
                 isLive={isLiveMode}
                 onClick={handleTelemetryCardClick}
                 telemetryType="communications"

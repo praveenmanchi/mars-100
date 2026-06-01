@@ -1,0 +1,25 @@
+{
+  "type": "FeatureCollection",
+  "metadata": {
+    "rover": "perseverance",
+    "landingSite": "Jezero Crater",
+    "coordinateSystem": "Mars equirectangular latitude/longitude",
+    "routeSource": "curated_mission_timeline",
+    "note": "Waypoints are curated from app mission milestones and used as confirmed anchor points; missing sols are linearly interpolated and labeled as estimated. NASA Mars Rover Photos API images are joined by sol because API photo records are not geotagged."
+  },
+  "features": [
+    { "type": "Feature", "properties": { "sol": 0, "earthDate": "2021-02-18", "label": "Landing at Jezero Crater", "eventType": "landing", "source": "curated", "confidence": "high" }, "geometry": { "type": "Point", "coordinates": [77.4508, 18.4447] } },
+    { "type": "Feature", "properties": { "sol": 3, "earthDate": "2021-02-21", "label": "First Wheel Movement", "eventType": "milestone", "source": "curated", "confidence": "high" }, "geometry": { "type": "Point", "coordinates": [77.4509, 18.4448] } },
+    { "type": "Feature", "properties": { "sol": 18, "earthDate": "2021-03-09", "label": "First Rock Analysis", "eventType": "science", "source": "curated", "confidence": "medium" }, "geometry": { "type": "Point", "coordinates": [77.4515, 18.4452] } },
+    { "type": "Feature", "properties": { "sol": 43, "earthDate": "2021-04-03", "label": "Ingenuity Helicopter Deployment", "eventType": "companion", "source": "curated", "confidence": "medium" }, "geometry": { "type": "Point", "coordinates": [77.4518, 18.4456] } },
+    { "type": "Feature", "properties": { "sol": 58, "earthDate": "2021-04-19", "label": "Ingenuity First Flight", "eventType": "companion", "source": "curated", "confidence": "medium" }, "geometry": { "type": "Point", "coordinates": [77.4519, 18.4457] } },
+    { "type": "Feature", "properties": { "sol": 76, "earthDate": "2021-05-07", "label": "First Coring Attempt", "eventType": "sample", "source": "curated", "confidence": "medium" }, "geometry": { "type": "Point", "coordinates": [77.4523, 18.4461] } },
+    { "type": "Feature", "properties": { "sol": 190, "earthDate": "2021-09-01", "label": "First Successful Sample", "eventType": "sample", "source": "curated", "confidence": "high" }, "geometry": { "type": "Point", "coordinates": [77.4542, 18.4478] } },
+    { "type": "Feature", "properties": { "sol": 235, "earthDate": "2021-10-17", "label": "One Year on Mars", "eventType": "milestone", "source": "curated", "confidence": "medium" }, "geometry": { "type": "Point", "coordinates": [77.4555, 18.4485] } },
+    { "type": "Feature", "properties": { "sol": 414, "earthDate": "2022-04-20", "label": "Ancient River Delta Arrival", "eventType": "exploration", "source": "curated", "confidence": "medium" }, "geometry": { "type": "Point", "coordinates": [77.4598, 18.4512] } },
+    { "type": "Feature", "properties": { "sol": 500, "earthDate": "2022-07-17", "label": "Delta Sample Collection", "eventType": "sample", "source": "curated", "confidence": "medium" }, "geometry": { "type": "Point", "coordinates": [77.4615, 18.4523] } },
+    { "type": "Feature", "properties": { "sol": 707, "earthDate": "2023-02-15", "label": "Sample Depot Creation", "eventType": "milestone", "source": "curated", "confidence": "medium" }, "geometry": { "type": "Point", "coordinates": [77.4628, 18.4535] } },
+    { "type": "Feature", "properties": { "sol": 900, "earthDate": "2023-09-02", "label": "Crater Rim Ascent", "eventType": "exploration", "source": "curated", "confidence": "medium" }, "geometry": { "type": "Point", "coordinates": [77.4645, 18.4545] } },
+    { "type": "Feature", "properties": { "sol": 1000, "earthDate": "2023-12-14", "label": "Sol 1000 Achievement", "eventType": "milestone", "source": "curated", "confidence": "medium" }, "geometry": { "type": "Point", "coordinates": [77.4662, 18.4558] } }
+  ]
+}
