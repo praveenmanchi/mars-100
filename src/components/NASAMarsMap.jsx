@@ -5,9 +5,10 @@ import 'leaflet/dist/leaflet.css';
 import './EnhancedNASAMarsMap.css';
 
 // Import our NASA Trek service and mission data
-import { nasaTrekService, MARS_TILE_LAYERS, selectOptimalLayer, MARS_CRS } from '../services/nasaTrekService.js';
+import { nasaTrekService, MARS_TILE_LAYERS, selectOptimalLayer } from '../services/nasaTrekService.js';
 import { getBestMarsLayer } from '../services/simpleMarsMap.js';
 import { MISSION_EVENTS, getMissionPhase, generateRoverPath } from '../data/missionTimeline.js';
+import { getRoverTraverse } from '../api/roverTraverseService.js';
 
 // Fix for default Leaflet marker icons
 delete L.Icon.Default.prototype._getIconUrl;
@@ -37,18 +38,39 @@ const NASAMarsMap = ({
   const [layerSwitcherOpen, setLayerSwitcherOpen] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState(null);
   const [routePath, setRoutePath] = useState(null);
-  
+  // Full real mission traverse (faint background path); null until loaded.
+  const [fullTraverse, setFullTraverse] = useState(null);
+
   // Refs
   const mapRef = useRef(null);
   const mapContainerRef = useRef(null);
   const tileLayersRef = useRef({});
   const markersRef = useRef([]);
   const zoomControlRef = useRef(null);
+  const roverMarkerRef = useRef(null);
+  const fullPathRef = useRef(null);
+  const animationRef = useRef(null);
 
-  // Generate rover path data
+  // Prefer the REAL traverse passed in via the `route` prop (sourced from NASA
+  // MMGIS in roverData). Fall back to the synthetic generator only if absent.
   const roverPath = React.useMemo(() => {
+    if (Array.isArray(route) && route.length > 0) {
+      return route;
+    }
     return generateRoverPath('perseverance', selectedSol || 1000);
-  }, [selectedSol]);
+  }, [route, selectedSol]);
+
+  // Load the complete mission traverse once so we can draw the full route faintly
+  // behind the bright "traveled so far" segment. Cached/deduplicated downstream.
+  useEffect(() => {
+    let cancelled = false;
+    getRoverTraverse('perseverance').then((traverse) => {
+      if (!cancelled && traverse?.waypoints?.length) {
+        setFullTraverse(traverse.waypoints.map((wp) => [wp.lat, wp.lon]));
+      }
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   // Initialize map on component mount
   useEffect(() => {
@@ -67,7 +89,11 @@ const NASAMarsMap = ({
       }
 
       const mapInstance = L.map(mapContainerRef.current, {
-        crs: L.CRS.EPSG4326, // Use EPSG:4326 for NASA Trek EQ layers
+        // NASA Trek "EQ" layers use the default028mm matrix set, a global
+        // equirectangular (Plate Carrée) tiling: 2 tiles wide x 1 tall at z0
+        // spanning -180..180 / -90..90. That is exactly L.CRS.EPSG4326's
+        // geographic tiling, so markers/paths (lat/lon) align with the imagery.
+        crs: L.CRS.EPSG4326,
         center: [18.4447, 77.4508], // Perseverance landing site
         zoom: zoomLevel || 10, // Use legacy zoomLevel prop if provided
         maxZoom: 18,
@@ -199,6 +225,74 @@ const NASAMarsMap = ({
     }, 800);
   }, [map, currentLayer]);
 
+  // Create or smoothly animate the rover marker toward a [lat, lon] target.
+  const animateRoverMarker = useCallback((target) => {
+    if (!map || !target) return;
+
+    // A distinct, pulsing rover marker (separate from event markers).
+    const roverIcon = L.divIcon({
+      html: `
+        <div style="position: relative; width: 22px; height: 22px;">
+          <div style="
+            position: absolute; inset: 0; border-radius: 50%;
+            background: rgba(0, 255, 136, 0.3);
+            animation: rover-pulse 1.8s ease-out infinite;
+          "></div>
+          <div style="
+            position: absolute; top: 3px; left: 3px; width: 16px; height: 16px;
+            background: #00ff88; border: 2px solid #04210f; border-radius: 50%;
+            box-shadow: 0 0 8px rgba(0,255,136,0.9);
+          "></div>
+        </div>`,
+      className: 'rover-position-marker',
+      iconSize: [22, 22],
+      iconAnchor: [11, 11]
+    });
+
+    // First time: just place the marker.
+    if (!roverMarkerRef.current) {
+      roverMarkerRef.current = L.marker(target, {
+        icon: roverIcon,
+        zIndexOffset: 2000,
+        interactive: false
+      }).addTo(map);
+      return;
+    }
+
+    // Otherwise interpolate from current position to the new target.
+    if (animationRef.current) {
+      cancelAnimationFrame(animationRef.current);
+    }
+
+    const start = roverMarkerRef.current.getLatLng();
+    const startLat = start.lat;
+    const startLng = start.lng;
+    const [endLat, endLng] = target;
+
+    // Skip animation for negligible moves.
+    if (Math.abs(endLat - startLat) < 1e-7 && Math.abs(endLng - startLng) < 1e-7) {
+      roverMarkerRef.current.setLatLng(target);
+      return;
+    }
+
+    const duration = 700;
+    const startTime = performance.now();
+    const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+
+    const step = (now) => {
+      const progress = Math.min(1, (now - startTime) / duration);
+      const k = ease(progress);
+      roverMarkerRef.current.setLatLng([
+        startLat + (endLat - startLat) * k,
+        startLng + (endLng - startLng) * k
+      ]);
+      if (progress < 1) {
+        animationRef.current = requestAnimationFrame(step);
+      }
+    };
+    animationRef.current = requestAnimationFrame(step);
+  }, [map]);
+
   // Update route visualization
   useEffect(() => {
     if (!map || !roverPath?.length) return;
@@ -214,22 +308,46 @@ const NASAMarsMap = ({
     });
     markersRef.current = [];
 
-    // Create route path with mission phase coloring
-    const pathCoords = roverPath
-      .filter(point => point.sol <= (selectedSol || 1000))
+    // Clear the previous faint full-mission path
+    if (fullPathRef.current) {
+      map.removeLayer(fullPathRef.current);
+      fullPathRef.current = null;
+    }
+
+    // Draw the complete real mission traverse faintly in the background so the
+    // user can see where the rover is ultimately headed.
+    if (fullTraverse && fullTraverse.length > 1) {
+      fullPathRef.current = L.polyline(fullTraverse, {
+        color: '#00ff88',
+        weight: 2,
+        opacity: 0.25,
+        lineCap: 'round',
+        lineJoin: 'round'
+      }).addTo(map);
+    }
+
+    // Bright "traveled so far" path, clipped to the selected sol.
+    const traveledCoords = roverPath
+      .filter(point => point.sol == null || point.sol <= (selectedSol || Infinity))
       .map(point => [point.lat, point.lon]);
 
-    if (pathCoords.length > 1) {
-      const newRoutePath = L.polyline(pathCoords, {
+    if (traveledCoords.length > 1) {
+      const newRoutePath = L.polyline(traveledCoords, {
         color: '#00ff88',
         weight: 3,
-        opacity: 0.8,
+        opacity: 0.9,
         dashArray: '10, 5',
         lineCap: 'round',
         lineJoin: 'round'
       }).addTo(map);
 
       setRoutePath(newRoutePath);
+    }
+
+    // Animate the rover marker to the latest traveled position.
+    const target = traveledCoords[traveledCoords.length - 1];
+    if (target) {
+      animateRoverMarker(target);
     }
 
     // Add event markers
@@ -386,7 +504,25 @@ const NASAMarsMap = ({
       markersRef.current.push(marker);
     });
 
-  }, [map, roverPath, selectedSol, onEventClick]);
+  }, [map, roverPath, selectedSol, onEventClick, fullTraverse, animateRoverMarker]);
+
+  // Clean up rover marker, full path and any in-flight animation on unmount.
+  useEffect(() => {
+    return () => {
+      if (animationRef.current) {
+        cancelAnimationFrame(animationRef.current);
+        animationRef.current = null;
+      }
+      if (map && roverMarkerRef.current) {
+        map.removeLayer(roverMarkerRef.current);
+        roverMarkerRef.current = null;
+      }
+      if (map && fullPathRef.current) {
+        map.removeLayer(fullPathRef.current);
+        fullPathRef.current = null;
+      }
+    };
+  }, [map]);
 
   // Auto-center on current position or selected event
   useEffect(() => {

@@ -65,7 +65,6 @@
     }
   ],
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/404" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

@@ -5,6 +5,7 @@ import unifiedCache from './unifiedCacheSystem.js';
 import performanceMonitor from './performanceMonitor.js';
 import NASAApiService from './nasaApiService.js';
 import { getCurrentMaxSol } from '../utils/nasaManifestUtils.js';
+import { getRoverTraverse, getTraverseForSol } from './roverTraverseService.js';
 
 const NASA_API_KEY = (process.env.REACT_APP_NASA_API_KEY || process.env.NASA_API_KEY || 'DEMO_KEY').replace(/`/g, '');
 const NASA_BASE_URL = 'https://api.nasa.gov/mars-photos/api/v1';
@@ -409,6 +410,12 @@ export const getRoverData = async (sol = null) => {
     
     // Pass realTelemetry to generateMockTelemetry to avoid duplicate API calls
     const metrics = await generateMockTelemetry(selectedSol, realTelemetry);
+
+    // Prefer the real cumulative drive distance (up to the selected sol) when the
+    // NASA traverse is available; this replaces the synthetic per-sol estimate.
+    if (realTraverseDistanceKm !== null) {
+      metrics.distance_traveled = Math.round(realTraverseDistanceKm * 1000) / 1000;
+    }
     
     // Generate available sols based on the actual selected sol
     const availableSols = [];
@@ -416,13 +423,30 @@ export const getRoverData = async (sol = null) => {
       availableSols.push(i);
     }
     
-    // Generate route data
-    const routeData = generateMockRouteData(selectedSol);
-    const currentPosition = routeData[routeData.length - 1] || {
-      lat: 18.4447,
-      lon: 77.4508,
-      sol: selectedSol
-    };
+    // Resolve route + current position from REAL NASA traverse data when available,
+    // otherwise fall back to the synthetic generator. The traverse also gives us
+    // the real cumulative drive distance for the selected sol.
+    let routeData;
+    let currentPosition;
+    let realTraverseDistanceKm = null;
+    let routeDataSource = 'SIMULATED';
+
+    const traverse = await getRoverTraverse('perseverance');
+    const traverseSlice = getTraverseForSol(traverse, selectedSol);
+
+    if (traverseSlice && traverseSlice.route.length > 0) {
+      routeData = traverseSlice.route;
+      currentPosition = traverseSlice.currentPosition;
+      realTraverseDistanceKm = traverseSlice.distanceKm;
+      routeDataSource = traverse.dataSource; // 'NASA_MMGIS'
+    } else {
+      routeData = generateMockRouteData(selectedSol);
+      currentPosition = routeData[routeData.length - 1] || {
+        lat: 18.4447,
+        lon: 77.4508,
+        sol: selectedSol
+      };
+    }
     
     // Optimized camera data processing using single-pass reduce algorithm
     const cameras = [];
@@ -488,7 +512,11 @@ export const getRoverData = async (sol = null) => {
         sol: selectedSol, // Only this field shows the currently selected sol
         // All other aggregates use mission max_sol for consistency
         maxSol: missionMaxSol, // Total mission sol count (never changes with timeline selection)
-        totalDistance: MISSION_TOTAL_DISTANCE_KM, // Always show fixed total mission distance (never changes with timeline selection)
+        // Real cumulative mission distance from NASA traverse when available,
+        // otherwise the fixed fallback constant.
+        totalDistance: traverse?.totalDistanceKm != null
+          ? traverse.totalDistanceKm.toFixed(2)
+          : MISSION_TOTAL_DISTANCE_KM,
         totalPhotos: realTelemetry?.total_photos || Math.max(250000, maxSolForCalculation * 180), // Total photos using mission max_sol
         missionStatus: realTelemetry?.mission_status || 'active', // Live mission status from NASA
         missionDuration: realTelemetry?.mission_duration, // Mission duration statistics
@@ -505,7 +533,8 @@ export const getRoverData = async (sol = null) => {
           lat: currentPosition.lat,
           lon: currentPosition.lon,
           sol: currentPosition.sol
-        }
+        },
+        data_source: routeDataSource // 'NASA_MMGIS' (real) or 'SIMULATED'
       },
       overlays: {
         metrics: metrics
